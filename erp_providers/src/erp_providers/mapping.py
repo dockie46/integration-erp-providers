@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from jinja2 import TemplateSyntaxError, Undefined, nodes
+from jinja2 import TemplateError, TemplateSyntaxError, Undefined, nodes
 from jinja2.exceptions import SecurityError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
@@ -117,7 +117,10 @@ def _compile(template: str) -> Any:
     for node in tree.find_all(nodes.Filter):
         if node.name not in _FILTERS:
             raise MappingError(f"Unknown filter '{node.name}' in {template!r}")
-    compiled = _env.compile_expression(expression, undefined_to_none=False)
+    try:
+        compiled = _env.compile_expression(expression, undefined_to_none=False)
+    except TemplateError as exc:  # e.g. text after the expression, an unknown test (`is string`)
+        raise MappingError(f"Template does not compile: {exc}") from exc
     _compiled[template] = compiled
     return compiled
 

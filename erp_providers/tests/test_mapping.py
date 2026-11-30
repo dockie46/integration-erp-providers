@@ -46,3 +46,9 @@ def test_bad_template_raises_mapping_error() -> None:
     with pytest.raises(MappingError) as error:
         apply_map([{"id": 1}], {"code": "{{ id | nonsense }}"})
     assert "code" in str(error.value)
+
+
+def test_a_template_jinja_cannot_compile_is_a_mapping_error() -> None:
+    for template in ("{{ a }} }}", "{{ x is string }}"):
+        with pytest.raises(MappingError):
+            render(template, {"a": 1, "x": "y"})

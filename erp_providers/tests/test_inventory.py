@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import threading
 
 from erp_providers.inventory import import_inventory
 
@@ -14,7 +14,7 @@ ODOO = {
         "fields": ["id", "default_code", "name", "uom_id", "active"],
         "map": {
             "externalId": "{{ id }}",
-            "code": "{{ default_code | default('odoo-' ~ id) | truncate(64) }}",
+            "code": "{{ default_code | trim | default('odoo-' ~ id) | truncate(64) }}",
             "name": "{{ name | default('Product ' ~ id) | truncate(256) }}",
             "uomCode": "{{ uom_id | rel_name | default('PCS') | truncate(32) }}",
             "uomName": "{{ uom_id | rel_name | default('PCS') | truncate(128) }}",
@@ -51,11 +51,9 @@ ODOO = {
     },
 }
 
-LOXONE_CODE = (
-    r"{{ (name | regex('^(\\d{4,})\\b')) "
-    r"if (name | regex('^(\\d{4,})\\b')) and ((default_code | default('') | lower) in ['', 'loxone', 'false'] "
-    r"or (default_code | default('') | length) < 3) "
-    r"else ((default_code | default('') | truncate(64)) or (name | regex('^(\\d{4,})\\b')) or 'odoo-' ~ id) }}"
+# A connection override: the product's own code, else an article number at the start of its name, else odoo-{id}.
+ARTICLE_NUMBER_CODE = (
+    r"{{ (default_code | trim | truncate(64)) or (name | trim | regex('^(\\d{4,})\\b')) or 'odoo-' ~ id }}"
 )
 
 
@@ -137,26 +135,39 @@ def test_an_optional_dataset_that_fails_is_empty() -> None:
     assert run(failing={"stock.warehouse.orderpoint"})["minimums"] == []
 
 
-def _old_product_code(row: dict) -> str:
-    """Today's handler._product_code, the reference the override must reproduce."""
-    code = str(row.get("default_code") or "").strip()
-    name = str(row.get("name") or "").strip()
-    m = re.match(r"^(\d{4,})\b", name)
-    if m and (not code or code.lower() in {"loxone", "false"} or len(code) < 3):
-        return m.group(1)[:64]
-    if code:
-        return code[:64]
-    if m:
-        return m.group(1)[:64]
-    return f"odoo-{int(row['id'])}"
+def test_default_code_is_trimmed_and_a_blank_one_falls_back() -> None:
+    rows = [
+        {"id": 1, "default_code": " X-100 ", "name": "Kabel", "uom_id": False, "active": True},
+        {"id": 2, "default_code": "   ", "name": "Relé", "uom_id": False, "active": True},
+    ]
+    result = run(tables={**TABLES, "product.product": rows})
+    assert [p["code"] for p in result["products"]] == ["X-100", "odoo-2"]
 
 
-def test_loxone_override_reproduces_old_product_code() -> None:
-    mapping = {**ODOO, "products": {**ODOO["products"], "map": {**ODOO["products"]["map"], "code": LOXONE_CODE}}}
+def test_an_override_can_take_the_article_number_from_the_name() -> None:
+    mapping = {**ODOO, "products": {**ODOO["products"], "map": {**ODOO["products"]["map"], "code": ARTICLE_NUMBER_CODE}}}
+    cases = [
+        (" X-100 ", "1234 Kabel", "X-100"),
+        (False, " 1234 Kabel", "1234"),
+        ("", "Kabel", "odoo-3"),
+        (False, "12 Relé", "odoo-4"),
+    ]
     rows = [
         {"id": i, "default_code": code, "name": name, "uom_id": False, "active": True}
-        for i, (code, name) in enumerate(
-            [(c, n) for c in ["", False, "Loxone", "ab", "X-100"] for n in ["1234 Kabel", "Kabel", "12 Relé"]], start=1)
+        for i, (code, name, _) in enumerate(cases, start=1)
     ]
     result = run(mapping, {**TABLES, "product.product": rows})
-    assert [p["code"] for p in result["products"]] == [_old_product_code(r) for r in rows]
+    assert [p["code"] for p in result["products"]] == [expected for *_, expected in cases]
+
+
+def test_products_and_locations_are_read_at_the_same_time() -> None:
+    both = threading.Barrier(2, timeout=2)
+
+    class Together(FakeOdoo):
+        def search_read(self, model, domain, fields, *, offset=0, limit=None):
+            if model in ("product.product", "stock.location"):
+                both.wait()  # read one after the other, the first would wait alone and break the barrier
+            return super().search_read(model, domain, fields, offset=offset, limit=limit)
+
+    result = import_inventory({"provider": "odoo"}, "odoo-jsonrpc", ODOO, client=Together(TABLES))
+    assert (len(result["products"]), len(result["locations"]), len(result["stocks"])) == (2, 2, 2)

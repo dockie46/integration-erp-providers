@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
     "odoo-read",
+    "jinja2>=3.1,<4",
 ]
 
 [build-system]

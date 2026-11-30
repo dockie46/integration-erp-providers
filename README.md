@@ -75,7 +75,9 @@ result = import_inventory(secret, "odoo-jsonrpc", mapping)
 # {"ok": True, "products": [...], "locations": [...], "stocks": [...], "minimums": [...], counts}
 ```
 
-`secret` is the connection's secret (`url`, `db`, `login`, `password`, optional `http_user`/`http_password`).
+`secret` is the connection's secret (`url`, `db`, `login`, `password`, optional `http_user`/`http_password`). The
+`odoo-jsonrpc` protocol talks to Odoo's external API (`{url}/jsonrpc`: `common.authenticate`, `object.execute_kw`, 120 s
+per call), so the password may be an Odoo API key; HTTP basic auth only when both `http_user` and `http_password` are set.
 `mapping` names, per dataset (`products`, `locations`, `stocks`, `minimums`), the model, domain and fields to read and one
 template per output key. Templates are single Jinja2 expressions in a sandbox (`{{ default_code | default('odoo-' ~ id) }}`):
 conditions, comparisons and the filters `default` (Odoo's `False` counts as missing), `trim`, `lower`, `upper`, `length`,

@@ -199,12 +199,14 @@ source = { editable = "erp_providers" }
 dependencies = [
     { name = "jinja2" },
     { name = "odoo-read" },
+    { name = "requests" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "odoo-read", editable = "odoo" },
+    { name = "requests", specifier = ">=2.31,<3" },
 ]
 
 [[package]]

@@ -21,6 +21,30 @@ class OdooCredentials:
     http_user: str = ""
     http_password: str = ""
 
+    @classmethod
+    def from_secret(cls, secret: dict) -> OdooCredentials:
+        """From a connection secret (Secrets Manager); older secrets used baseUrl, database and username."""
+
+        def pick(*keys: str) -> str:
+            lower = {str(k).lower(): v for k, v in secret.items()}
+            for key in keys:
+                value = lower.get(key.lower())
+                if value is not None and str(value).strip():
+                    return str(value).strip()
+            return ""
+
+        credentials = cls(
+            url=pick("url", "baseUrl"),
+            db=pick("db", "database"),
+            login=pick("login", "username"),
+            password=pick("password"),
+            http_user=pick("http_user", "httpUser"),
+            http_password=pick("http_password", "httpPassword"),
+        )
+        if not (credentials.url and credentials.db and credentials.login and credentials.password):
+            raise OdooAuthError("The secret needs url, db, login and password (save the connection again).")
+        return credentials
+
 
 def load_credentials(path: Path | None = None) -> OdooCredentials:
     """Load from credentials/odoo.json or ODOO_* environment variables."""
